@@ -229,49 +229,77 @@ function rellenarMensajeWhatsApp(plantilla, t, ym, dia) {
 }
 function daysInMonth(y, m) { return new Date(y, m, 0).getDate(); } // m: 1-12
 
-/* Ocupación de una habitación en un mes concreto del año, en días y % (para el calendario anual) */
+/* Día "absoluto" (número entero de días) de una fecha ISO "YYYY-MM-DD". Se calcula en UTC para
+   que el cambio de hora (último domingo de marzo y de octubre) no reste ni sume horas: antes, al
+   restar fechas locales, marzo salía con 30 días ocupados de 31 y se pintaba una franja verde. */
+function dayNum(iso) {
+  if (!iso) return null;
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+/* Ocupación de una habitación en un mes concreto del año (para el calendario anual).
+   Se marca día a día qué días del mes está ocupada la habitación, así:
+   - dos fichas que se solapan (p. ej. una salida y una entrada el mismo mes) no cuentan doble,
+   - una habitación liberada deja de contar desde el día siguiente a su salida,
+   - la barra se dibuja en su sitio: si alguien entra el día 5, los días 1-4 salen en verde
+     al principio, no al final. Devuelve también los tramos (segments) en % para dibujarlos. */
 function roomMonthOccupancy(tenants, roomLabel, year, month) {
   const dim = daysInMonth(year, month);
-  const monthStartD = new Date(year, month - 1, 1);
-  const monthEndD = new Date(year, month - 1, dim);
+  const monthStart = dayNum(`${year}-${pad2(month)}-01`);
+  const monthEnd = monthStart + dim - 1;
 
-  const gestionInicio = toDate(GESTION_INICIO);
-  if (gestionInicio && monthEndD < gestionInicio) {
-    return { percent: null, tooltip: `Antes del inicio de la gestión (${fmtDate(GESTION_INICIO)})` };
+  const gestionInicio = dayNum(GESTION_INICIO);
+  if (gestionInicio !== null && monthEnd < gestionInicio) {
+    return { percent: null, segments: [], tooltip: `Antes del inicio de la gestión (${fmtDate(GESTION_INICIO)})` };
   }
 
-  let totalDays = 0;
+  const ocupado = new Array(dim).fill(false);
   const notes = [];
 
   tenants
     .filter(t => matchesRoom(t.habitacion, roomLabel))
     .forEach(t => {
-      const start = toDate(t.fechaInicio);
-      const end = toDate(occupancyEnd(t));
-      if (!start) return;
-      if (start > monthEndD) return;
-      if (end && end < monthStartD) return;
+      const start = dayNum(t.fechaInicio);
+      const endISO = occupancyEnd(t);
+      const end = dayNum(endISO);
+      if (start === null) return;
+      if (start > monthEnd) return;
+      if (end !== null && end < monthStart) return;
+      if (end !== null && end < start) return; // salida anterior a la entrada: no llegó a ocuparla
 
-      const rangeStart = start > monthStartD ? start : monthStartD;
-      const rangeEnd = (end && end < monthEndD) ? end : monthEndD;
-      if (rangeEnd < rangeStart) return;
-
-      const days = Math.floor((rangeEnd - rangeStart) / 86400000) + 1;
-      totalDays += Math.max(0, Math.min(dim, days));
+      const desde = Math.max(start, monthStart);
+      const hasta = end === null ? monthEnd : Math.min(end, monthEnd);
+      for (let d = desde; d <= hasta; d++) ocupado[d - monthStart] = true;
 
       const nombre = `${t.nombre || ""} ${t.apellidos || ""}`.trim() || "Inquilino";
-      if (end && end >= monthStartD && end < monthEndD) {
-        const esSalida = occupancyEnd(t) !== effectiveEnd(t);
-        notes.push(`${esSalida ? "Salida (habitación liberada)" : "Fin de contrato"}: ${fmtDate(occupancyEnd(t))} (${nombre})`);
-      }
-      if (start > monthStartD && start <= monthEndD) {
+      if (start > monthStart) {
         notes.push(`Inicio de contrato: ${fmtDate(t.fechaInicio)} (${nombre})`);
+      }
+      if (end !== null && end < monthEnd) {
+        const esSalida = endISO !== effectiveEnd(t);
+        notes.push(`${esSalida ? "Salida (habitación liberada)" : "Fin de contrato"}: ${fmtDate(endISO)} (${nombre})`);
       }
     });
 
-  const percent = Math.max(0, Math.min(100, Math.round((totalDays / dim) * 100)));
-  const tooltip = notes.length ? notes.join(" · ") : (percent > 0 ? "Ocupada todo el mes" : "Libre todo el mes");
-  return { percent, tooltip };
+  const totalDays = ocupado.filter(Boolean).length;
+  const percent = Math.round((totalDays / dim) * 100);
+
+  // Tramos consecutivos de días ocupados / libres, en % del mes y en orden
+  const segments = [];
+  for (let i = 0; i < dim; i++) {
+    const last = segments[segments.length - 1];
+    if (last && last.ocupado === ocupado[i]) last.days++;
+    else segments.push({ ocupado: ocupado[i], days: 1 });
+  }
+  segments.forEach(sg => { sg.width = (sg.days / dim) * 100; });
+
+  const resumen = totalDays === dim ? "Ocupada todo el mes"
+    : totalDays === 0 ? "Libre todo el mes"
+    : `Ocupada ${totalDays} de ${dim} días`;
+  const tooltip = [resumen, ...notes].join(" · ");
+  return { percent, segments, tooltip };
 }
 
 /* ------------------------------------------------------------------ */
@@ -2627,7 +2655,7 @@ function HabitacionesView({ tenants, selectedMonth, onEdit, onFree, onAddForRoom
                 <tr key={label}>
                   <td className="rg-mono">{label}</td>
                   {MESES_CORTOS.map((_, idx) => {
-                    const { percent, tooltip } = roomMonthOccupancy(tenants, label, calYear, idx + 1);
+                    const { percent, segments, tooltip } = roomMonthOccupancy(tenants, label, calYear, idx + 1);
                     if (percent === null) {
                       return (
                         <td key={idx} title={tooltip}>
@@ -2638,16 +2666,13 @@ function HabitacionesView({ tenants, selectedMonth, onEdit, onFree, onAddForRoom
                     return (
                       <td key={idx} title={tooltip}>
                         <div className="rg-occ-track">
-                          {(() => {
-                            const dispOcupado = percent === 0 ? 0 : Math.max(percent, 6);
-                            const dispLibre = 100 - dispOcupado;
-                            return (
-                              <>
-                                {dispOcupado > 0 && <div className="rg-occ-fill rg-occ-fill-ocupado" style={{ width: `${dispOcupado}%` }} />}
-                                {dispLibre > 0 && <div className="rg-occ-fill rg-occ-fill-libre" style={{ width: `${dispLibre}%` }} />}
-                              </>
-                            );
-                          })()}
+                          {segments.map((sg, i) => (
+                            <div
+                              key={i}
+                              className={`rg-occ-fill ${sg.ocupado ? "rg-occ-fill-ocupado" : "rg-occ-fill-libre"}`}
+                              style={{ width: `${sg.width}%`, minWidth: 3 }}
+                            />
+                          ))}
                         </div>
                       </td>
                     );
@@ -2670,7 +2695,7 @@ function HabitacionesView({ tenants, selectedMonth, onEdit, onFree, onAddForRoom
             <div className="rg-occ-track rg-occ-na" style={{ width: 30, display: "inline-block" }} />
             Antes del inicio de la gestión
           </div>
-          <span>· el color se llena en proporción a los días del mes · pasa el cursor sobre un mes para ver la fecha exacta</span>
+          <span>· cada barra representa los días del mes en orden (del 1 al último) · pasa el cursor sobre un mes para ver las fechas exactas</span>
         </div>
       </div>
     </>
