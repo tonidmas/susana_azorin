@@ -749,22 +749,22 @@ const GlobalStyles = () => (
     @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
     .rg-root {
-      --bg: #0a0e1f;
-      --surface: #121834;
-      --surface-alt: #1a2142;
-      --border: #262c4d;
-      --text: #e7e8f5;
-      --text-dim: #9498b8;
-      --accent: #6366f1;
-      --accent-dim: #232a5c;
-      --ok: #22c55e;
-      --ok-dim: #123322;
-      --warn: #e0a93d;
-      --warn-dim: #3a2f18;
-      --danger: #ef4444;
-      --danger-dim: #3a1620;
+      --bg: #f7f6f2;
+      --surface: #ffffff;
+      --surface-alt: #f1efe9;
+      --border: #e2dfd7;
+      --text: #0f1424;
+      --text-dim: #5b6275;
+      --accent: #2f6fed;
+      --accent-dim: #e7eefd;
+      --ok: #15803d;
+      --ok-dim: #e3f3e8;
+      --warn: #b45309;
+      --warn-dim: #fcf0dc;
+      --danger: #dc2626;
+      --danger-dim: #fde9e9;
       --info: #2f6fed;
-      --info-dim: #16294f;
+      --info-dim: #e7eefd;
       --radius: 12px;
       font-family: 'Inter', sans-serif;
       background: var(--bg);
@@ -777,7 +777,7 @@ const GlobalStyles = () => (
 
     .rg-shell { display: flex; min-height: 100vh; }
     .rg-sidebar {
-      width: 220px; flex-shrink: 0; background: #0d1015;
+      width: 220px; flex-shrink: 0; background: var(--surface);
       border-right: 1px solid var(--border);
       display: flex; flex-direction: column; padding: 20px 14px;
       gap: 4px;
@@ -888,7 +888,7 @@ const GlobalStyles = () => (
     .rg-table tr:last-child td { border-bottom: none; }
     .rg-table th:last-child, .rg-table td:last-child {
       position: sticky; right: 0; background: var(--surface);
-      box-shadow: -8px 0 10px -8px rgba(0,0,0,.35);
+      box-shadow: -8px 0 10px -8px rgba(15,20,36,.14);
     }
     .rg-table tr:hover td:last-child { background: var(--surface-alt); }
     .rg-table tr:last-child td:last-child { border-bottom: none; }
@@ -902,7 +902,7 @@ const GlobalStyles = () => (
     .rg-occupancy-table tr:hover td:last-child { background: var(--surface-alt); }
     .rg-occupancy-table th:first-child, .rg-occupancy-table td:first-child {
       position: sticky; left: 0; background: var(--surface); z-index: 1;
-      box-shadow: 8px 0 10px -8px rgba(0,0,0,.35);
+      box-shadow: 8px 0 10px -8px rgba(15,20,36,.14);
     }
     .rg-occupancy-table tr:hover td:first-child { background: var(--surface-alt); }
     .rg-occ-track { width: 100%; min-width: 34px; height: 20px; border-radius: 5px; background: var(--border); overflow: hidden; margin: 0 auto; display: flex; }
@@ -917,7 +917,7 @@ const GlobalStyles = () => (
     .rg-empty { padding: 40px 20px; text-align: center; color: var(--text-dim); }
     .rg-empty svg { margin-bottom: 10px; opacity: .5; }
 
-    .rg-modal-overlay { position: fixed; inset: 0; background: rgba(8,10,13,.72); display: flex; align-items: flex-start; justify-content: center; z-index: 60; padding: 40px 16px; overflow-y: auto; }
+    .rg-modal-overlay { position: fixed; inset: 0; background: rgba(15,20,36,.45); display: flex; align-items: flex-start; justify-content: center; z-index: 60; padding: 40px 16px; overflow-y: auto; }
     .rg-modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; max-width: 760px; width: 100%; padding: 26px; margin-bottom: 40px; }
     .rg-modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
     .rg-login-card { width: 100%; max-width: 360px; padding: 28px 26px; }
@@ -982,7 +982,7 @@ const GlobalStyles = () => (
       position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
       background: var(--surface); border: 1px solid var(--accent); color: var(--text);
       padding: 11px 20px; border-radius: 10px; font-size: 13px; z-index: 100;
-      display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+      display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(15,20,36,.16);
     }
 
     .rg-save-indicator { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); }
@@ -1017,7 +1017,7 @@ const GlobalStyles = () => (
         position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 60;
         background: var(--surface); border: 1px solid var(--border); color: var(--danger);
         padding: 13px 16px; border-radius: 12px; font-size: 13.5px; font-weight: 600;
-        box-shadow: 0 10px 28px rgba(0,0,0,.45); cursor: pointer;
+        box-shadow: 0 10px 28px rgba(15,20,36,.18); cursor: pointer;
       }
       .rg-mobile-logout:active { background: var(--surface-alt); }
     }
@@ -2090,7 +2090,7 @@ function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, 
   const diferenciaAcumulada = ingresosAcumulados - gastosFijosAcumulados - gestionAcumulada;
   const chartData = yearData.filter(d => !d.antesGestion);
 
-  const tooltipStyle = { background: "#121834", border: "1px solid #262c4d", borderRadius: 8, fontSize: 12, color: "#e7e8f5" };
+  const tooltipStyle = { background: "#ffffff", border: "1px solid #e2dfd7", borderRadius: 8, fontSize: 12, color: "#0f1424", boxShadow: "0 6px 18px rgba(15,20,36,.1)" };
 
   return (
     <>
@@ -2182,11 +2182,11 @@ function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, 
         <div className="rg-chart-title">Ocupación por mes (%) · {selYear}</div>
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={chartData} margin={{ top: 6, right: 16, left: -18, bottom: 0 }}>
-            <CartesianGrid stroke="#262c4d" vertical={false} />
-            <XAxis dataKey="mes" tick={{ fill: "#9498b8", fontSize: 11 }} axisLine={{ stroke: "#262c4d" }} tickLine={false} />
-            <YAxis domain={[0, 100]} unit="%" tick={{ fill: "#9498b8", fontSize: 11 }} axisLine={false} tickLine={false} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#1a2142" }} formatter={(v, n, p) => [`${v}% (${p.payload.ocupacion}/${TOTAL_HABITACIONES} hab.)`, "Ocupación"]} />
-            <Bar dataKey="ocupacionPct" name="Ocupación" fill="#6366f1" radius={[4, 4, 0, 0]} />
+            <CartesianGrid stroke="#e2dfd7" vertical={false} />
+            <XAxis dataKey="mes" tick={{ fill: "#5b6275", fontSize: 11 }} axisLine={{ stroke: "#e2dfd7" }} tickLine={false} />
+            <YAxis domain={[0, 100]} unit="%" tick={{ fill: "#5b6275", fontSize: 11 }} axisLine={false} tickLine={false} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#f1efe9" }} formatter={(v, n, p) => [`${v}% (${p.payload.ocupacion}/${TOTAL_HABITACIONES} hab.)`, "Ocupación"]} />
+            <Bar dataKey="ocupacionPct" name="Ocupación" fill="#2f6fed" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -2195,12 +2195,12 @@ function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, 
         <div className="rg-chart-title">Ingresos vs. gastos · {selYear}</div>
         <ResponsiveContainer width="100%" height={220}>
           <BarChart data={chartData} margin={{ top: 6, right: 16, left: -18, bottom: 0 }}>
-            <CartesianGrid stroke="#262c4d" vertical={false} />
-            <XAxis dataKey="mes" tick={{ fill: "#9498b8", fontSize: 11 }} axisLine={{ stroke: "#262c4d" }} tickLine={false} />
-            <YAxis tick={{ fill: "#9498b8", fontSize: 11 }} axisLine={false} tickLine={false} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#1a2142" }} formatter={(v) => fmtMoney(v)} />
-            <Bar dataKey="ingresos" name="Ingresos" fill="#22c55e" radius={[4, 4, 0, 0]} />
-            <Bar dataKey="gastos" name="Gastos" fill="#ef4444" radius={[4, 4, 0, 0]} />
+            <CartesianGrid stroke="#e2dfd7" vertical={false} />
+            <XAxis dataKey="mes" tick={{ fill: "#5b6275", fontSize: 11 }} axisLine={{ stroke: "#e2dfd7" }} tickLine={false} />
+            <YAxis tick={{ fill: "#5b6275", fontSize: 11 }} axisLine={false} tickLine={false} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#f1efe9" }} formatter={(v) => fmtMoney(v)} />
+            <Bar dataKey="ingresos" name="Ingresos" fill="#16a34a" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="gastos" name="Gastos" fill="#dc2626" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -2209,9 +2209,9 @@ function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, 
         <div className="rg-chart-title">Rentabilidad neta (%) · {selYear}</div>
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={chartData} margin={{ top: 6, right: 16, left: -18, bottom: 0 }}>
-            <CartesianGrid stroke="#262c4d" vertical={false} />
-            <XAxis dataKey="mes" tick={{ fill: "#9498b8", fontSize: 11 }} axisLine={{ stroke: "#262c4d" }} tickLine={false} />
-            <YAxis tick={{ fill: "#9498b8", fontSize: 11 }} axisLine={false} tickLine={false} unit="%" />
+            <CartesianGrid stroke="#e2dfd7" vertical={false} />
+            <XAxis dataKey="mes" tick={{ fill: "#5b6275", fontSize: 11 }} axisLine={{ stroke: "#e2dfd7" }} tickLine={false} />
+            <YAxis tick={{ fill: "#5b6275", fontSize: 11 }} axisLine={false} tickLine={false} unit="%" />
             <Tooltip contentStyle={tooltipStyle} formatter={(v) => `${v}%`} />
             <Line type="monotone" dataKey="rentabilidad" name="Rentabilidad" stroke="#2f6fed" strokeWidth={2.5} dot={{ r: 3, fill: "#2f6fed" }} />
           </LineChart>
