@@ -707,6 +707,8 @@ function emptyTenant() {
     fianzaImporte: 0,
     fechaPagoFianza: "",
     fechaDevolucionFianza: "",
+    fianzaRetenida: false,      // el inquilino se fue y renunció a la fianza: se la queda la propietaria
+    fechaRetencionFianza: "",
     observaciones: "",
     activo: true,
     pagos: {},
@@ -872,6 +874,22 @@ const GlobalStyles = () => (
     .rg-badge-warn { background: var(--warn-dim); color: var(--warn); }
     .rg-badge-info { background: var(--info-dim); color: var(--info); }
     .rg-badge-neutral { background: var(--surface-alt); color: var(--text-dim); }
+    .rg-fianza-opciones { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+    .rg-fianza-opcion {
+      display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: 13.5px;
+      transition: border-color .15s ease, background .15s ease;
+    }
+    .rg-fianza-opcion:hover { border-color: var(--accent); }
+    .rg-fianza-opcion.activa { border-color: var(--accent); background: var(--accent-dim); }
+    .rg-fianza-opcion input { margin-top: 3px; accent-color: var(--accent); }
+    .rg-fianza-opcion-sub { display: block; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+    .rg-fianzas-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
+    @media (max-width: 980px) { .rg-fianzas-cols { grid-template-columns: 1fr; } }
+    .rg-fianzas-lista { list-style: none; margin: 0; padding: 0; }
+    .rg-fianzas-lista li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+    .rg-fianzas-lista li:last-child { border-bottom: 0; }
+    .rg-fianzas-total { display: flex; justify-content: space-between; align-items: baseline; padding-top: 10px; margin-top: 4px; border-top: 2px solid var(--border); font-weight: 700; }
 
     .rg-stamp {
       border: 1.5px solid currentColor; border-radius: 6px; transform: rotate(-2deg);
@@ -1127,6 +1145,7 @@ export default function App() {
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [confirmFree, setConfirmFree] = useState(null);
   const [fechaLiberar, setFechaLiberar] = useState("");
+  const [destinoFianza, setDestinoFianza] = useState("pendiente"); // al liberar: pendiente | devuelta | retenida
   const [toast, setToast] = useState(null);
   const [irpfReduccion, setIrpfReduccion] = useState(0.5);
   const [segunda, setSegunda] = useState(() => buildEmptySegundaVivienda());
@@ -1405,7 +1424,7 @@ export default function App() {
         fianzaNoCobrada.push(t);
       }
       const contractEnded = (!t.activo) || (endD && endD < todayD);
-      if (contractEnded && t.fechaPagoFianza && !t.fechaDevolucionFianza) {
+      if (contractEnded && t.fechaPagoFianza && !t.fechaDevolucionFianza && !t.fianzaRetenida) {
         fianzaNoDevuelta.push(t);
       }
     });
@@ -1434,16 +1453,29 @@ export default function App() {
   const totalAlerts = alerts.impagos.length + alerts.finContrato.length + alerts.fianzaNoCobrada.length + alerts.fianzaNoDevuelta.length + alerts.segundaPagosPendientes.length;
   const incidenciasAbiertasCount = incidencias.filter(i => i.estado !== "cerrada").length;
 
+  /* Fianzas, en cinco estados:
+     - pendiente de cobro: inquilino activo que aún no la ha pagado
+     - en poder: inquilino activo que la pagó (se devolverá o no cuando se vaya)
+     - por devolver: inquilino que ya se fue, la pagó y aún no se le ha devuelto
+     - retenida: inquilino que se fue y renunció a ella; se la queda la propietaria definitivamente
+     - devuelta: ya devuelta al inquilino */
   const fianzas = useMemo(() => {
-    let pendienteCobro = 0, enPoder = 0, devuelto = 0;
+    let pendienteCobro = 0, enPoder = 0, porDevolver = 0, retenido = 0, devuelto = 0;
+    const listaPorDevolver = [], listaRetenidas = [];
     tenants.forEach(t => {
       const importe = Number(t.fianzaImporte) || 0;
       if (importe <= 0) return;
-      if (!t.fechaPagoFianza) { if (t.activo) pendienteCobro += importe; } // igual que la alerta: solo inquilinos activos
-      else if (!t.fechaDevolucionFianza) enPoder += importe;
-      else devuelto += importe;
+      if (!t.fechaPagoFianza) { if (t.activo) pendienteCobro += importe; return; } // igual que la alerta: solo inquilinos activos
+      if (t.fianzaRetenida) { retenido += importe; listaRetenidas.push(t); return; }
+      if (t.fechaDevolucionFianza) { devuelto += importe; return; }
+      const seHaIdo = !t.activo || (toDate(effectiveEnd(t)) && toDate(effectiveEnd(t)) < toDate(todayISO()));
+      if (seHaIdo) { porDevolver += importe; listaPorDevolver.push(t); }
+      else enPoder += importe;
     });
-    return { pendienteCobro, enPoder, devuelto };
+    const fechaSalidaDe = (t) => t.fechaSalida || effectiveEnd(t) || "";
+    listaPorDevolver.sort((a, b) => fechaSalidaDe(a).localeCompare(fechaSalidaDe(b)));
+    listaRetenidas.sort((a, b) => (b.fechaRetencionFianza || fechaSalidaDe(b)).localeCompare(a.fechaRetencionFianza || fechaSalidaDe(a)));
+    return { pendienteCobro, enPoder, porDevolver, retenido, devuelto, listaPorDevolver, listaRetenidas };
   }, [tenants]);
 
   /* --------------------------- Acciones --------------------------- */
@@ -1505,20 +1537,45 @@ export default function App() {
   }
   function openFreeRoom(t) {
     setFechaLiberar(todayISO());
+    setDestinoFianza("pendiente");
     setConfirmFree(t);
   }
-  function freeRoom(t, fecha) {
+  // ¿Tiene una fianza cobrada que aún no se ha devuelto ni retenido? Solo entonces se pregunta qué hacer con ella.
+  function fianzaPorResolver(t) {
+    return (Number(t.fianzaImporte) || 0) > 0 && !!t.fechaPagoFianza && !t.fechaDevolucionFianza && !t.fianzaRetenida;
+  }
+  function freeRoom(t, fecha, destino = "pendiente") {
     const fechaSalida = fecha || todayISO();
-    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, activo: false, fechaSalida } : p)));
+    const cambiosFianza = !fianzaPorResolver(t) ? {}
+      : destino === "devuelta" ? { fechaDevolucionFianza: fechaSalida }
+      : destino === "retenida" ? { fianzaRetenida: true, fechaRetencionFianza: fechaSalida }
+      : {};
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, activo: false, fechaSalida, ...cambiosFianza } : p)));
     setConfirmFree(null);
-    notify(`Habitación ${t.habitacion} liberada el ${fmtDate(fechaSalida)}. ${t.nombre} pasa al histórico.`);
+    const textoFianza = !fianzaPorResolver(t) ? ""
+      : destino === "devuelta" ? ` Fianza de ${fmtMoney(t.fianzaImporte)} marcada como devuelta.`
+      : destino === "retenida" ? ` Fianza de ${fmtMoney(t.fianzaImporte)} retenida: te la quedas tú.`
+      : ` Fianza de ${fmtMoney(t.fianzaImporte)} pendiente de devolver.`;
+    notify(`Habitación ${t.habitacion} liberada el ${fmtDate(fechaSalida)}. ${t.nombre} pasa al histórico.${textoFianza}`);
+  }
+  function marcarFianzaDevuelta(t) {
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fechaDevolucionFianza: todayISO(), fianzaRetenida: false, fechaRetencionFianza: "" } : p)));
+    notify(`Fianza de ${t.nombre} (${fmtMoney(t.fianzaImporte)}) marcada como devuelta hoy.`);
+  }
+  function marcarFianzaRetenida(t) {
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fianzaRetenida: true, fechaRetencionFianza: todayISO(), fechaDevolucionFianza: "" } : p)));
+    notify(`Fianza de ${t.nombre} (${fmtMoney(t.fianzaImporte)}) retenida: te la quedas tú.`);
+  }
+  function deshacerFianzaRetenida(t) {
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fianzaRetenida: false, fechaRetencionFianza: "" } : p)));
+    notify(`La fianza de ${t.nombre} vuelve a estar pendiente de devolver.`);
   }
   function archivarFichaSobrante(t) {
     setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, activo: false, fechaSalida: p.fechaSalida || todayISO() } : p)));
     notify(`Ficha antigua de ${t.nombre} (hab. ${t.habitacion || "—"}) pasada al histórico.`);
   }
   function reactivateTenant(t) {
-    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, activo: true, fechaSalida: "" } : p)));
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, activo: true, fechaSalida: "", fianzaRetenida: false, fechaRetencionFianza: "" } : p)));
     notify(`${t.nombre} vuelve a aparecer como inquilino activo.`);
   }
   function togglePagoQuick(tenantId, ym) {
@@ -1715,6 +1772,8 @@ export default function App() {
       "Fianza Importe": t.fianzaImporte,
       "Fecha Pago Fianza": t.fechaPagoFianza,
       "Fecha Devolucion Fianza": t.fechaDevolucionFianza,
+      "Fianza Retenida": t.fianzaRetenida ? "Si" : "No",
+      "Fecha Retencion Fianza": t.fechaRetencionFianza || "",
       "Activo": t.activo ? "Si" : "No",
       "Observaciones": t.observaciones
     }));
@@ -1739,7 +1798,9 @@ export default function App() {
         "Fecha Prorroga (Nueva Fecha Fin)": t.nuevaFechaFin,
         "Renta Mensual": t.renta,
         "Empadronado": t.empadronado ? "Si" : "No",
-        "Fecha Devolucion Fianza": t.fechaDevolucionFianza
+        "Fecha Devolucion Fianza": t.fechaDevolucionFianza,
+        "Fianza Retenida": t.fianzaRetenida ? "Si" : "No",
+        "Fecha Retencion Fianza": t.fechaRetencionFianza || ""
       }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
@@ -1866,6 +1927,8 @@ export default function App() {
               yearData={yearData} fianzas={fianzas} occupancyStats={occupancyStats} ocupadasHoy={ROOM_LABELS.filter(label => tenants.some(t => t.activo && matchesRoom(t.habitacion, label))).length}
               selYear={selYear} incomeEmpadronadosForYear={incomeEmpadronadosForYear}
               irpfReduccion={irpfReduccion} setIrpfReduccion={setIrpfReduccion}
+              onFianzaDevuelta={marcarFianzaDevuelta} onFianzaRetenida={marcarFianzaRetenida} onFianzaDeshacer={deshacerFianzaRetenida}
+              onSelectTenant={openEditTenant}
             />
           )}
 
@@ -1972,9 +2035,33 @@ export default function App() {
                 Por defecto, hoy. El calendario contará la habitación ocupada hasta este día y libre a partir del siguiente.
               </div>
             </div>
+            {fianzaPorResolver(confirmFree) ? (
+              <div style={{ marginBottom: 18 }}>
+                <label className="rg-label">¿Qué pasa con la fianza de {fmtMoney(confirmFree.fianzaImporte)}?</label>
+                <div className="rg-fianza-opciones">
+                  {[
+                    { v: "pendiente", t: "La tengo que devolver", d: "Queda apuntada en «Fianzas por devolver» hasta que la marques como devuelta." },
+                    { v: "devuelta", t: "Ya la he devuelto", d: "Se marca como devuelta con el día de salida." },
+                    { v: "retenida", t: "Me la quedo: ha renunciado a ella", d: "Se fue sin avisar o renunció a la fianza. Pasa a «Fianzas retenidas» y ya no se devuelve." },
+                  ].map(o => (
+                    <label key={o.v} className={`rg-fianza-opcion${destinoFianza === o.v ? " activa" : ""}`}>
+                      <input type="radio" name="destinoFianza" value={o.v} checked={destinoFianza === o.v} onChange={() => setDestinoFianza(o.v)} />
+                      <span>
+                        <strong>{o.t}</strong>
+                        <span className="rg-fianza-opcion-sub">{o.d}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : (Number(confirmFree.fianzaImporte) || 0) > 0 && !confirmFree.fechaPagoFianza ? (
+              <p style={{ color: "var(--text-dim)", fontSize: 12.5, marginTop: -6, marginBottom: 18 }}>
+                Este inquilino no tiene la fianza marcada como cobrada, así que no hay nada que devolver ni retener.
+              </p>
+            ) : null}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button className="rg-btn rg-btn-ghost" onClick={() => setConfirmFree(null)}>Cancelar</button>
-              <button className="rg-btn" disabled={!fechaLiberar} onClick={() => freeRoom(confirmFree, fechaLiberar)}>Liberar habitación</button>
+              <button className="rg-btn" disabled={!fechaLiberar} onClick={() => freeRoom(confirmFree, fechaLiberar, destinoFianza)}>Liberar habitación</button>
             </div>
           </div>
         </div>
@@ -2077,7 +2164,7 @@ function DateField({ label, value, onChange }) {
 /* Dashboard                                                            */
 /* ------------------------------------------------------------------ */
 
-function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, fixedExpensesForMonth, managementFeeForMonth, totalExpensesForMonth, netProfitForMonth, profitabilityForMonth, yearData, fianzas, occupancyStats, ocupadasHoy, selYear, incomeEmpadronadosForYear, irpfReduccion, setIrpfReduccion }) {
+function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, fixedExpensesForMonth, managementFeeForMonth, totalExpensesForMonth, netProfitForMonth, profitabilityForMonth, yearData, fianzas, occupancyStats, ocupadasHoy, selYear, incomeEmpadronadosForYear, irpfReduccion, setIrpfReduccion, onFianzaDevuelta, onFianzaRetenida, onFianzaDeshacer, onSelectTenant }) {
   const ingresos = incomeForMonth(selectedMonth);
   const gastosFijosMes = fixedExpensesForMonth(selectedMonth);
   const gestionMes = managementFeeForMonth(selectedMonth);
@@ -2163,20 +2250,78 @@ function DashboardView({ monthLabel, selectedMonth, shiftMonth, incomeForMonth, 
         </div>
       </div>
 
-      <div className="rg-grid-cards cols-3">
+      <div className="rg-grid-cards cols-5">
         <div className="rg-card rg-stat">
           <div className="rg-stat-label">Fianzas pendientes de cobro</div>
           <div className="rg-stat-value" style={{ color: "var(--info)" }}>{fmtMoney(fianzas.pendienteCobro)}</div>
         </div>
         <div className="rg-card rg-stat">
-          <div className="rg-stat-label">Fianzas en poder (no devueltas)</div>
-          <div className="rg-stat-value" style={{ color: "var(--warn)" }}>{fmtMoney(fianzas.enPoder)}</div>
+          <div className="rg-stat-label">Fianzas en poder (inquilinos actuales)</div>
+          <div className="rg-stat-value" style={{ color: "var(--text)" }}>{fmtMoney(fianzas.enPoder)}</div>
+        </div>
+        <div className="rg-card rg-stat" style={fianzas.porDevolver > 0 ? { borderColor: "var(--warn)" } : undefined}>
+          <div className="rg-stat-label">Fianzas por devolver</div>
+          <div className="rg-stat-value" style={{ color: "var(--warn)" }}>{fmtMoney(fianzas.porDevolver)}</div>
+          <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 4 }}>{fianzas.listaPorDevolver.length} {fianzas.listaPorDevolver.length === 1 ? "inquilino que ya se fue" : "inquilinos que ya se fueron"}</div>
+        </div>
+        <div className="rg-card rg-stat" style={fianzas.retenido > 0 ? { borderColor: "var(--ok)" } : undefined}>
+          <div className="rg-stat-label">Fianzas retenidas (renuncias)</div>
+          <div className="rg-stat-value" style={{ color: "var(--ok)" }}>{fmtMoney(fianzas.retenido)}</div>
+          <div style={{ fontSize: 11, color: "var(--text-dim)", marginTop: 4 }}>Acumulado · {fianzas.listaRetenidas.length} {fianzas.listaRetenidas.length === 1 ? "renuncia" : "renuncias"}</div>
         </div>
         <div className="rg-card rg-stat">
           <div className="rg-stat-label">Fianzas devueltas</div>
           <div className="rg-stat-value" style={{ color: "var(--text-dim)" }}>{fmtMoney(fianzas.devuelto)}</div>
         </div>
       </div>
+
+      {(fianzas.listaPorDevolver.length > 0 || fianzas.listaRetenidas.length > 0) && (
+        <div className="rg-fianzas-cols">
+          <div className="rg-card" style={{ padding: 16 }}>
+            <div className="rg-chart-title" style={{ padding: 0 }}>Fianzas por devolver</div>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Inquilinos que ya se fueron y a los que aún les debes la fianza.</div>
+            {fianzas.listaPorDevolver.length === 0 ? (
+              <div style={{ fontSize: 13, color: "var(--text-dim)", padding: "8px 0" }}>No debes ninguna fianza.</div>
+            ) : (
+              <ul className="rg-fianzas-lista">
+                {fianzas.listaPorDevolver.map(t => (
+                  <li key={t.id}>
+                    <span style={{ flex: 1, minWidth: 0, cursor: "pointer" }} onClick={() => onSelectTenant(t)}>
+                      <strong>{t.nombre} {t.apellidos}</strong>
+                      <span style={{ display: "block", fontSize: 11.5, color: "var(--text-dim)" }}>Hab. {t.habitacion || "—"} · salió el {fmtDate(t.fechaSalida || effectiveEnd(t))}</span>
+                    </span>
+                    <span className="rg-mono" style={{ fontWeight: 700 }}>{fmtMoney(t.fianzaImporte)}</span>
+                    <button className="rg-btn rg-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => onFianzaDevuelta(t)} title="Marcar como devuelta hoy">Devuelta</button>
+                    <button className="rg-btn rg-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => onFianzaRetenida(t)} title="Ha renunciado: te la quedas">Me la quedo</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="rg-fianzas-total"><span>Total por devolver</span><span className="rg-mono" style={{ color: "var(--warn)" }}>{fmtMoney(fianzas.porDevolver)}</span></div>
+          </div>
+          <div className="rg-card" style={{ padding: 16 }}>
+            <div className="rg-chart-title" style={{ padding: 0 }}>Fianzas retenidas por renuncia</div>
+            <div style={{ fontSize: 12, color: "var(--text-dim)", marginBottom: 8 }}>Inquilinos que se fueron renunciando a la fianza. Son tuyas definitivamente.</div>
+            {fianzas.listaRetenidas.length === 0 ? (
+              <div style={{ fontSize: 13, color: "var(--text-dim)", padding: "8px 0" }}>Todavía no hay ninguna.</div>
+            ) : (
+              <ul className="rg-fianzas-lista">
+                {fianzas.listaRetenidas.map(t => (
+                  <li key={t.id}>
+                    <span style={{ flex: 1, minWidth: 0, cursor: "pointer" }} onClick={() => onSelectTenant(t)}>
+                      <strong>{t.nombre} {t.apellidos}</strong>
+                      <span style={{ display: "block", fontSize: 11.5, color: "var(--text-dim)" }}>Hab. {t.habitacion || "—"} · retenida el {fmtDate(t.fechaRetencionFianza || t.fechaSalida || effectiveEnd(t))}</span>
+                    </span>
+                    <span className="rg-mono" style={{ fontWeight: 700, color: "var(--ok)" }}>{fmtMoney(t.fianzaImporte)}</span>
+                    <button className="rg-btn rg-btn-ghost" style={{ fontSize: 12, padding: "5px 10px" }} onClick={() => onFianzaDeshacer(t)} title="Volver a «por devolver»">Deshacer</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="rg-fianzas-total"><span>Total retenido (acumulado)</span><span className="rg-mono" style={{ color: "var(--ok)" }}>{fmtMoney(fianzas.retenido)}</span></div>
+          </div>
+        </div>
+      )}
 
       <div className="rg-card rg-chart-card">
         <div className="rg-chart-title">Ocupación por mes (%) · {selYear}</div>
@@ -3381,7 +3526,9 @@ function HistoricoView({ tenants, onEdit, onExport, onReactivate, onDelete }) {
                       )}
                     </td>
                     <td>
-                      {t.fechaDevolucionFianza ? (
+                      {t.fianzaRetenida ? (
+                        <span className="rg-badge rg-badge-ok" title={t.fechaRetencionFianza ? `Retenida el ${fmtDate(t.fechaRetencionFianza)}` : undefined}>Retenida {fmtMoney(t.fianzaImporte)}</span>
+                      ) : t.fechaDevolucionFianza ? (
                         fmtDate(t.fechaDevolucionFianza)
                       ) : t.fianzaImporte > 0 ? (
                         <span className="rg-badge rg-badge-warn">Pendiente</span>
@@ -3869,6 +4016,14 @@ function TenantFormModal({ tenant, onCancel, onSave, notify, onViewDoc, selected
           <div />
           <DateField label="Fecha pago fianza" value={form.fechaPagoFianza} onChange={(v) => set("fechaPagoFianza", v)} />
           <DateField label="Fecha devolución fianza" value={form.fechaDevolucionFianza} onChange={(v) => set("fechaDevolucionFianza", v)} />
+          <label className="rg-check" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5, cursor: "pointer" }}>
+            <input type="checkbox" checked={!!form.fianzaRetenida}
+              onChange={(e) => setForm(prev => ({ ...prev, fianzaRetenida: e.target.checked, fechaRetencionFianza: e.target.checked ? (prev.fechaRetencionFianza || prev.fechaSalida || todayISO()) : "", fechaDevolucionFianza: e.target.checked ? "" : prev.fechaDevolucionFianza }))} />
+            Fianza retenida: renunció a ella y me la quedo
+          </label>
+          {form.fianzaRetenida ? (
+            <DateField label="Fecha en que se retuvo" value={form.fechaRetencionFianza} onChange={(v) => set("fechaRetencionFianza", v)} />
+          ) : <div />}
         </div>
 
         <div className="rg-section-title">Documentos</div>
