@@ -884,6 +884,10 @@ const GlobalStyles = () => (
     .rg-fianza-opcion.activa { border-color: var(--accent); background: var(--accent-dim); }
     .rg-fianza-opcion input { margin-top: 3px; accent-color: var(--accent); }
     .rg-fianza-opcion-sub { display: block; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+    .rg-fianza-celda { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+    .rg-btn.rg-btn-mini { font-size: 11.5px; padding: 4px 8px; white-space: nowrap; }
+    .rg-link-btn { background: none; border: 0; padding: 0; font: inherit; font-size: 11.5px; color: var(--text-dim); text-decoration: underline; cursor: pointer; }
+    .rg-link-btn:hover { color: var(--accent); }
     .rg-fianzas-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 20px; }
     @media (max-width: 980px) { .rg-fianzas-cols { grid-template-columns: 1fr; } }
     .rg-fianzas-lista { list-style: none; margin: 0; padding: 0; }
@@ -1558,12 +1562,15 @@ export default function App() {
       : ` Fianza de ${fmtMoney(t.fianzaImporte)} pendiente de devolver.`;
     notify(`Habitación ${t.habitacion} liberada el ${fmtDate(fechaSalida)}. ${t.nombre} pasa al histórico.${textoFianza}`);
   }
+  // Si la fianza se devolvió o se retuvo, es que se cobró: en fichas antiguas sin fecha de cobro se toma el inicio del contrato
+  const cobroFianza = (p) => p.fechaPagoFianza || p.fechaInicio || todayISO();
   function marcarFianzaDevuelta(t) {
-    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fechaDevolucionFianza: todayISO(), fianzaRetenida: false, fechaRetencionFianza: "" } : p)));
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fechaPagoFianza: cobroFianza(p), fechaDevolucionFianza: todayISO(), fianzaRetenida: false, fechaRetencionFianza: "" } : p)));
     notify(`Fianza de ${t.nombre} (${fmtMoney(t.fianzaImporte)}) marcada como devuelta hoy.`);
   }
   function marcarFianzaRetenida(t) {
-    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fianzaRetenida: true, fechaRetencionFianza: todayISO(), fechaDevolucionFianza: "" } : p)));
+    // Se fecha el día en que se fue: es cuando renunció a ella
+    setTenants(prev => prev.map(p => (p.id === t.id ? { ...p, fechaPagoFianza: cobroFianza(p), fianzaRetenida: true, fechaRetencionFianza: (!p.activo && p.fechaSalida) || todayISO(), fechaDevolucionFianza: "" } : p)));
     notify(`Fianza de ${t.nombre} (${fmtMoney(t.fianzaImporte)}) retenida: te la quedas tú.`);
   }
   function deshacerFianzaRetenida(t) {
@@ -1974,7 +1981,8 @@ export default function App() {
           )}
 
           {view === "historico" && (
-            <HistoricoView tenants={tenants} onEdit={openEditTenant} onExport={handleExportHistorico} onReactivate={reactivateTenant} onDelete={setConfirmDelete} />
+            <HistoricoView tenants={tenants} onEdit={openEditTenant} onExport={handleExportHistorico} onReactivate={reactivateTenant} onDelete={setConfirmDelete}
+              onFianzaDevuelta={marcarFianzaDevuelta} onFianzaRetenida={marcarFianzaRetenida} onFianzaDeshacer={deshacerFianzaRetenida} />
           )}
 
           {view === "segunda" && (
@@ -3455,7 +3463,7 @@ function IncidenciaFormModal({ ubicaciones, onSave, onClose }) {
   );
 }
 
-function HistoricoView({ tenants, onEdit, onExport, onReactivate, onDelete }) {
+function HistoricoView({ tenants, onEdit, onExport, onReactivate, onDelete, onFianzaDevuelta, onFianzaRetenida, onFianzaDeshacer }) {
   const historicos = tenants
     .filter(t => !t.activo)
     .sort((a, b) => {
@@ -3491,12 +3499,11 @@ function HistoricoView({ tenants, onEdit, onExport, onReactivate, onDelete }) {
                   <th>Hab.</th>
                   <th>Inquilino</th>
                   <th>Contacto</th>
-                  <th>Inicio contrato</th>
-                  <th>Fin contrato</th>
+                  <th>Contrato</th>
                   <th>Prórroga</th>
                   <th>Renta pagada</th>
                   <th>Empadronado</th>
-                  <th>Devolución fianza</th>
+                  <th>Fianza</th>
                   <th></th>
                 </tr>
               </thead>
@@ -3505,11 +3512,13 @@ function HistoricoView({ tenants, onEdit, onExport, onReactivate, onDelete }) {
                   <tr key={t.id}>
                     <td className="rg-mono">{t.habitacion || "—"}</td>
                     <td>{t.nombre} {t.apellidos}</td>
-                    <td style={{ fontSize: 12 }}>
-                      {t.telefono || "—"}{t.telefono && t.correo ? " · " : ""}{t.correo || (!t.telefono ? "—" : "")}
+                    <td style={{ fontSize: 12, lineHeight: 1.35 }}>
+                      {t.telefono || t.correo ? (<>{t.telefono && <div>{t.telefono}</div>}{t.correo && <div style={{ color: "var(--text-dim)" }}>{t.correo}</div>}</>) : "—"}
                     </td>
-                    <td>{fmtDate(t.fechaInicio)}</td>
-                    <td>{fmtDate(effectiveEnd(t))}</td>
+                    <td style={{ fontSize: 12.5, lineHeight: 1.35 }}>
+                      <div>{fmtDate(t.fechaInicio)}</div>
+                      <div style={{ color: "var(--text-dim)" }}>→ {fmtDate(effectiveEnd(t))}</div>
+                    </td>
                     <td>
                       {t.renovado ? (
                         <span className="rg-badge rg-badge-info">Sí, hasta {fmtDate(t.nuevaFechaFin)}</span>
@@ -3527,11 +3536,20 @@ function HistoricoView({ tenants, onEdit, onExport, onReactivate, onDelete }) {
                     </td>
                     <td>
                       {t.fianzaRetenida ? (
-                        <span className="rg-badge rg-badge-ok" title={t.fechaRetencionFianza ? `Retenida el ${fmtDate(t.fechaRetencionFianza)}` : undefined}>Retenida {fmtMoney(t.fianzaImporte)}</span>
+                        <div className="rg-fianza-celda">
+                          <span className="rg-badge rg-badge-ok" title={t.fechaRetencionFianza ? `Retenida el ${fmtDate(t.fechaRetencionFianza)}` : undefined}>Me la quedé · {fmtMoney(t.fianzaImporte)}</span>
+                          <button className="rg-link-btn" onClick={() => onFianzaDeshacer(t)} title="Volver a pendiente de devolver">Deshacer</button>
+                        </div>
                       ) : t.fechaDevolucionFianza ? (
-                        fmtDate(t.fechaDevolucionFianza)
+                        <span className="rg-badge rg-badge-neutral" title={`Devuelta el ${fmtDate(t.fechaDevolucionFianza)}`}>Devuelta · {fmtDate(t.fechaDevolucionFianza)}</span>
                       ) : t.fianzaImporte > 0 ? (
-                        <span className="rg-badge rg-badge-warn">Pendiente</span>
+                        <div className="rg-fianza-celda">
+                          <span className="rg-badge rg-badge-warn">Pendiente · {fmtMoney(t.fianzaImporte)}</span>
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <button className="rg-btn rg-btn-ghost rg-btn-mini" onClick={() => onFianzaDevuelta(t)} title="Marcar como devuelta hoy">La devolví</button>
+                            <button className="rg-btn rg-btn-ghost rg-btn-mini" onClick={() => onFianzaRetenida(t)} title="Renunció a ella: te la quedas">Me la quedé</button>
+                          </div>
+                        </div>
                       ) : (
                         "—"
                       )}
